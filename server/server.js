@@ -11,9 +11,22 @@ const authRoutes = require('./routes/authRoutes')
 
 const app = express()
 
+const allowedOrigins = [
+    'http://localhost:5173',
+    'http://localhost:5174',
+    'https://wrdwn1c9-5173.inc1.devtunnels.ms',
+    process.env.CLIENT_URL
+].filter(Boolean)
+
 // Middleware
 app.use(cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+            callback(null, true)
+        } else {
+            callback(new Error('Not allowed by CORS'))
+        }
+    },
     credentials: true
 }))
 

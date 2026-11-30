@@ -1,13 +1,7 @@
 
-const nodemailer = require('nodemailer')
+const { Resend } = require('resend')
 
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_APP_PASSWORD
-    }
-})
+const resend = new Resend(process.env.RESEND_API_KEY)
 
 function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, char => ({
@@ -20,16 +14,15 @@ function escapeHtml(value) {
 }
 
 async function sendVerificationOtp(email, otp, fullName) {
-    if (!process.env.SMTP_USER || !process.env.SMTP_APP_PASSWORD) {
-        throw new Error('SMTP credentials are not configured.')
+    if (!process.env.RESEND_API_KEY) {
+        throw new Error('Resend API key is not configured.')
     }
 
-    await transporter.sendMail({
-        from: {
-            name: 'RainMap Chennai',
-            address: process.env.SMTP_USER
-        },
-        to: email,
+    const safeName = escapeHtml(fullName)
+
+    const { data, error } = await resend.emails.send({
+        from: 'RainMap Chennai <onboarding@resend.dev>',
+        to: [email],
         subject: 'Your RainMap Verification Code',
         text: `Hello ${fullName},
 
@@ -43,7 +36,7 @@ RainMap Chennai Team`,
         html: `
             <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;background:#f8f5ff;border-radius:16px;">
                 <h2 style="color:#8050c8;">🌧️ RainMap Chennai</h2>
-                <p>Hello ${escapeHtml(fullName)},</p>
+                <p>Hello ${safeName},</p>
                 <p>Use this code to verify your email address:</p>
                 <div style="background:white;padding:20px;text-align:center;border-radius:12px;">
                     <h1 style="letter-spacing:8px;color:#8050c8;">${otp}</h1>
@@ -54,6 +47,13 @@ RainMap Chennai Team`,
             </div>
         `
     })
+
+    if (error) {
+        console.error('Resend email error:', error)
+        throw new Error('Unable to send verification email.')
+    }
+
+    return data
 }
 
 module.exports = { sendVerificationOtp }

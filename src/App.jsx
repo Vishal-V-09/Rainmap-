@@ -1,7 +1,11 @@
 import { useEffect, useState, useRef } from 'react'
 import Cropper from 'react-easy-crop'
 import AuthPage from './AuthPage'
-import { getCurrentUser, logoutUser, deleteAccount } from './services/authService'
+import {
+    getCurrentUser,
+    logoutUser,
+    deleteAccount
+} from './services/authService'
 
 import {
     MapContainer,
@@ -446,6 +450,7 @@ function RouteViewport({ route }) {
 
 function MapView({
     onSelect,
+    onRouteChange,
     reports,
     loading,
     boundaryPolygons,
@@ -759,13 +764,16 @@ function MapView({
                 throw new Error('No driving route was found between these locations.')
             }
 
-            setRouteResult({
+            const newRoute = {
                 coordinates: bestRoute.geometry.coordinates,
                 distanceKm: bestRoute.distance / 1000,
                 durationMinutes: bestRoute.duration / 60,
                 destinationLabel: destination.label,
                 destination
-            })
+            }
+
+            setRouteResult(newRoute)
+            onRouteChange?.(newRoute)
         } catch (error) {
             setRouteError(error.message || 'Unable to build this route right now.')
         } finally {
@@ -777,6 +785,7 @@ function MapView({
         setRouteResult(null)
         setRouteStart(null)
         setRouteError('')
+        onRouteChange?.(null)
     }
 
     return (
@@ -1516,98 +1525,98 @@ function RainMapDashboard({ user, onLogout, onAccountDeleted }) {
 
 
     function handleProfileImageChange(event) {
-    const file = event.target.files?.[0]
-    if (!file) return
+        const file = event.target.files?.[0]
+        if (!file) return
 
-    if (!file.type.startsWith('image/')) {
-        alert('Please select a valid image.')
-        event.target.value = ''
-        return
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-        alert('Please choose an image smaller than 10 MB.')
-        event.target.value = ''
-        return
-    }
-
-    const reader = new FileReader()
-
-    reader.onload = () => {
-        setCropImage(reader.result)
-        setCropPosition({ x: 0, y: 0 })
-        setCropZoom(1)
-        setCroppedAreaPixels(null)
-        setCropDialogOpen(true)
-    }
-
-    reader.onerror = () => {
-        alert('Unable to read this image. Please try another one.')
-    }
-
-    reader.readAsDataURL(file)
-    event.target.value = ''
-}
-function handleCropComplete(_, croppedPixels) {
-    setCroppedAreaPixels(croppedPixels)
-}
-
-function handleSaveCroppedImage() {
-    if (!cropImage || !croppedAreaPixels) {
-        alert('Please adjust your image before saving.')
-        return
-    }
-
-    const image = new Image()
-
-    image.onload = () => {
-        try {
-            const canvas = document.createElement('canvas')
-            const ctx = canvas.getContext('2d')
-
-            // Final profile picture dimensions: 512 × 512
-            canvas.width = 512
-            canvas.height = 512
-
-            ctx.drawImage(
-                image,
-                croppedAreaPixels.x,
-                croppedAreaPixels.y,
-                croppedAreaPixels.width,
-                croppedAreaPixels.height,
-                0,
-                0,
-                512,
-                512
-            )
-
-            // Compress the cropped image
-            const croppedImage = canvas.toDataURL('image/jpeg', 0.85)
-
-            localStorage.setItem('rainmap-profile-image', croppedImage)
-            setProfileImage(croppedImage)
-
-            setCropDialogOpen(false)
-            setCropImage('')
-            setCroppedAreaPixels(null)
-        } catch (error) {
-            alert('Unable to save the cropped image. Please try a smaller image.')
-            console.error('Profile image save error:', error)
+        if (!file.type.startsWith('image/')) {
+            alert('Please select a valid image.')
+            event.target.value = ''
+            return
         }
+
+        if (file.size > 10 * 1024 * 1024) {
+            alert('Please choose an image smaller than 10 MB.')
+            event.target.value = ''
+            return
+        }
+
+        const reader = new FileReader()
+
+        reader.onload = () => {
+            setCropImage(reader.result)
+            setCropPosition({ x: 0, y: 0 })
+            setCropZoom(1)
+            setCroppedAreaPixels(null)
+            setCropDialogOpen(true)
+        }
+
+        reader.onerror = () => {
+            alert('Unable to read this image. Please try another one.')
+        }
+
+        reader.readAsDataURL(file)
+        event.target.value = ''
+    }
+    function handleCropComplete(_, croppedPixels) {
+        setCroppedAreaPixels(croppedPixels)
     }
 
-    image.onerror = () => {
-        alert('Unable to process this image. Please try another one.')
+    function handleSaveCroppedImage() {
+        if (!cropImage || !croppedAreaPixels) {
+            alert('Please adjust your image before saving.')
+            return
+        }
+
+        const image = new Image()
+
+        image.onload = () => {
+            try {
+                const canvas = document.createElement('canvas')
+                const ctx = canvas.getContext('2d')
+
+                // Final profile picture dimensions: 512 × 512
+                canvas.width = 512
+                canvas.height = 512
+
+                ctx.drawImage(
+                    image,
+                    croppedAreaPixels.x,
+                    croppedAreaPixels.y,
+                    croppedAreaPixels.width,
+                    croppedAreaPixels.height,
+                    0,
+                    0,
+                    512,
+                    512
+                )
+
+                // Compress the cropped image
+                const croppedImage = canvas.toDataURL('image/jpeg', 0.85)
+
+                localStorage.setItem('rainmap-profile-image', croppedImage)
+                setProfileImage(croppedImage)
+
+                setCropDialogOpen(false)
+                setCropImage('')
+                setCroppedAreaPixels(null)
+            } catch (error) {
+                alert('Unable to save the cropped image. Please try a smaller image.')
+                console.error('Profile image save error:', error)
+            }
+        }
+
+        image.onerror = () => {
+            alert('Unable to process this image. Please try another one.')
+        }
+
+        image.src = cropImage
     }
 
-    image.src = cropImage
-}
-
-function handleCancelCrop() {
-    setCropDialogOpen(false)
-    setCropImage('')
-    setCroppedAreaPixels(null)
-}
+    function handleCancelCrop() {
+        setCropDialogOpen(false)
+        setCropImage('')
+        setCroppedAreaPixels(null)
+    }
 
     function removeProfileImage() {
         localStorage.removeItem('rainmap-profile-image')
@@ -1619,6 +1628,7 @@ function handleCancelCrop() {
     const [report, setReport] = useState(false)
     const [selected, setSelected] = useState('')
     const [rainBuddyOpen, setRainBuddyOpen] = useState(false)
+    const [activeRoute, setActiveRoute] = useState(null)
 
     // Rain Buddy AI chat
     const [chatMessages, setChatMessages] = useState([
@@ -1631,12 +1641,13 @@ function handleCancelCrop() {
     const [theme, setTheme] = useState(
         () => localStorage.getItem('rainmap-theme') || 'purple'
     )
-    // Delete account confirmation
-    const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-    const [deletePassword, setDeletePassword] = useState('')
-    const [deleteError, setDeleteError] = useState('')
-    const [deletingAccount, setDeletingAccount] = useState(false)
 
+// Delete account confirmation
+const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+const [deleteError, setDeleteError] = useState('')
+const [deletingAccount, setDeletingAccount] = useState(false)
+
+    // Save selected theme
     useEffect(() => {
         localStorage.setItem('rainmap-theme', theme)
     }, [theme])
@@ -1819,17 +1830,12 @@ function handleCancelCrop() {
     function clearNotifications() {
         setNotifications([])
     }
-    async function sendChatMessage(e) {
-        e?.preventDefault()
+    async function sendChatMessage(event) {
+        event.preventDefault()
 
         const message = chatInput.trim()
 
         if (!message || chatLoading) return
-
-        setChatMessages(current => [
-            ...current,
-            { role: 'user', text: message }
-        ])
 
         setChatInput('')
         setChatLoading(true)
@@ -1861,162 +1867,210 @@ function handleCancelCrop() {
             setChatLoading(false)
         }
     }
-    async function handleDeleteAccount() {
-        if (!deletePassword || deletingAccount) return
 
-        setDeletingAccount(true)
-        setDeleteError('')
+async function handleDeleteAccount() {
+    if (deletingAccount) return
+
+    setDeletingAccount(true)
+    setDeleteError('')
+
+    try {
+        await deleteAccount()
+
+        setDeleteDialogOpen(false)
+        onAccountDeleted()
+
+    } catch (error) {
+        setDeleteError(
+            error.message || 'Unable to delete your account. Please try again.'
+        )
+    } finally {
+        setDeletingAccount(false)
+    }
+}
+
+async function sendChatMessage(event) {
+    event.preventDefault()
+
+    const message = chatInput.trim()
+
+    if (!message || chatLoading) return
+
+    setChatInput('')
+    setChatLoading(true)
+    setChatError('')
+
+    try {
+        const response = await fetch('http://localhost:5000/api/chat', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ message })
+        })
+
+        const data = await response.json()
+
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || 'Rain Buddy is unavailable.')
+        }
+
+        setChatMessages(current => [
+            ...current,
+            { role: 'assistant', text: data.reply }
+        ])
+
+    } catch (error) {
+        setChatError(
+            error.message || 'Unable to connect to Rain Buddy.'
+        )
+    } finally {
+        setChatLoading(false)
+    }
+}
+
+// Load the boundary, generate the grid, then fetch weather in batches.
+useEffect(() => {
+    let cancelled = false
+    let refreshTimer
+
+    async function refreshWeather(points) {
+        if (cancelled) return
+
+        setWeatherLoading(true)
+        setWeatherError('')
 
         try {
-            await deleteAccount(deletePassword)
+            const result = await fetchWeatherForLocations(points)
 
-            setDeleteDialogOpen(false)
-            setDeletePassword('')
+            const rainyPoints = result.records.filter(
+                record => record.isRaining === true
+            )
 
-            // Backend has already deleted all sessions.
-            // Clear the frontend user and return to login.
-            onAccountDeleted()
+            const thunderstormPoints = rainyPoints.filter(
+                record => [95, 96, 99].includes(Number(record.weatherCode))
+            )
+
+            if (rainyPoints.length > 0) {
+                addNotification({
+                    key: 'weather-rain-summary',
+                    category: 'Rain Alerts',
+                    severity: thunderstormPoints.length > 0 ? 'critical' : 'warning',
+                    title: thunderstormPoints.length > 0
+                        ? 'Thunderstorm conditions detected'
+                        : 'Rain detected in monitored areas',
+                    message: `${rainyPoints.length} of ${points.length} monitored coordinates currently show precipitation in Open-Meteo data.`,
+                    location: 'Chennai monitoring area',
+                    source: 'Open-Meteo model estimate'
+                })
+            }
+
+            if (result.knownPoints === 0) {
+                addNotification({
+                    key: 'weather-data-unavailable',
+                    category: 'System',
+                    severity: 'warning',
+                    title: 'Weather data unavailable',
+                    message: 'RainMap could not retrieve valid precipitation readings. Please check again after the next refresh.',
+                    location: 'Chennai',
+                    source: 'Open-Meteo'
+                })
+            }
+
+            if (cancelled) return
+
+            const next = Object.fromEntries(
+                result.records.map(record => [record.id, record])
+            )
+
+            setWeatherById(next)
+            setWeatherUpdatedAt(new Date())
+
+            if (result.knownPoints === 0) {
+                setWeatherError(
+                    'No valid precipitation readings were returned. Locations are marked Unknown.'
+                )
+            } else if (result.failedPoints > 0) {
+                setWeatherError(
+                    `${result.failedPoints} coordinate(s) could not be fetched or had incomplete data.`
+                )
+            } else {
+                setWeatherError('')
+            }
 
         } catch (error) {
-            setDeleteError(
-                error.message || 'Unable to delete your account. Please try again.'
+            if (cancelled) return
+
+            console.error('Weather refresh failed:', error)
+            setWeatherError(
+                'Open-Meteo could not be reached. Check your internet connection.'
             )
         } finally {
-            setDeletingAccount(false)
+            if (!cancelled) setWeatherLoading(false)
         }
     }
-    // Load the boundary, generate the grid, then fetch weather in batches.
-    useEffect(() => {
-        let cancelled = false
-        let refreshTimer
 
-        async function refreshWeather(points) {
-            if (cancelled) return
+    async function initializeMonitoring() {
+        let activePoints = locations
+        let activeBoundary = []
+        let mode = 'fallback'
 
-            setWeatherLoading(true)
-            setWeatherError('')
+        try {
+            const response = await fetch(CHENNAI_BOUNDARY_URL)
 
-            try {
-                const result = await fetchWeatherForLocations(points)
-                const rainyPoints = result.records.filter(
-                    record => record.isRaining === true
-                )
-
-                const thunderstormPoints = rainyPoints.filter(
-                    record => [95, 96, 99].includes(Number(record.weatherCode))
-                )
-
-                if (rainyPoints.length > 0) {
-                    addNotification({
-                        key: 'weather-rain-summary',
-                        category: 'Rain Alerts',
-                        severity: thunderstormPoints.length > 0 ? 'critical' : 'warning',
-                        title: thunderstormPoints.length > 0
-                            ? 'Thunderstorm conditions detected'
-                            : 'Rain detected in monitored areas',
-                        message: `${rainyPoints.length} of ${points.length} monitored coordinates currently show precipitation in Open-Meteo data.`,
-                        location: 'Chennai monitoring area',
-                        source: 'Open-Meteo model estimate'
-                    })
-                }
-
-                if (result.knownPoints === 0) {
-                    addNotification({
-                        key: 'weather-data-unavailable',
-                        category: 'System',
-                        severity: 'warning',
-                        title: 'Weather data unavailable',
-                        message: 'RainMap could not retrieve valid precipitation readings. Please check again after the next refresh.',
-                        location: 'Chennai',
-                        source: 'Open-Meteo'
-                    })
-                }
-
-                if (cancelled) return
-
-                const next = Object.fromEntries(
-                    result.records.map(record => [record.id, record])
-                )
-
-                setWeatherById(next)
-                setWeatherUpdatedAt(new Date())
-
-                if (result.knownPoints === 0) {
-                    setWeatherError(
-                        'No valid precipitation readings were returned. Locations are marked Unknown.'
-                    )
-                } else if (result.failedPoints > 0) {
-                    setWeatherError(
-                        `${result.failedPoints} coordinate(s) could not be fetched or had incomplete data.`
-                    )
-                } else {
-                    setWeatherError('')
-                }
-            } catch (error) {
-                if (cancelled) return
-
-                console.error('Weather refresh failed:', error)
-                setWeatherError(
-                    'Open-Meteo could not be reached. Check your internet connection.'
-                )
-            } finally {
-                if (!cancelled) setWeatherLoading(false)
-            }
-        }
-
-        async function initializeMonitoring() {
-            let activePoints = locations
-            let activeBoundary = []
-            let mode = 'fallback'
-
-            try {
-                const response = await fetch(CHENNAI_BOUNDARY_URL)
-
-                if (!response.ok) {
-                    throw new Error(`Boundary service returned HTTP ${response.status}`)
-                }
-
-                const geojson = await response.json()
-                activeBoundary = getBoundaryPolygons(geojson)
-
-                const grid = generateChennaiGrid(activeBoundary)
-
-                if (!grid.length) {
-                    throw new Error('The Chennai grid was empty.')
-                }
-
-                activePoints = grid
-                mode = 'grid'
-            } catch (error) {
-                console.error('Chennai boundary/grid setup failed:', error)
-                activePoints = locations
-                activeBoundary = []
-                mode = 'fallback'
-            }
-
-            if (cancelled) return
-
-            setMonitoringLocations(activePoints)
-            setBoundaryPolygons(activeBoundary)
-            setMonitoringMode(mode)
-
-            await refreshWeather(activePoints)
-
-            if (!cancelled) {
-                refreshTimer = window.setInterval(
-                    () => refreshWeather(activePoints),
-                    REFRESH_INTERVAL
+            if (!response.ok) {
+                throw new Error(
+                    `Boundary service returned HTTP ${response.status}`
                 )
             }
+
+            const geojson = await response.json()
+            activeBoundary = getBoundaryPolygons(geojson)
+
+            const grid = generateChennaiGrid(activeBoundary)
+
+            if (!grid.length) {
+                throw new Error('The Chennai grid was empty.')
+            }
+
+            activePoints = grid
+            mode = 'grid'
+
+        } catch (error) {
+            console.error('Chennai boundary/grid setup failed:', error)
+
+            activePoints = locations
+            activeBoundary = []
+            mode = 'fallback'
         }
 
-        initializeMonitoring()
+        if (cancelled) return
 
-        return () => {
-            cancelled = true
-            if (refreshTimer) window.clearInterval(refreshTimer)
+        setMonitoringLocations(activePoints)
+        setBoundaryPolygons(activeBoundary)
+        setMonitoringMode(mode)
+
+        await refreshWeather(activePoints)
+
+        if (!cancelled) {
+            refreshTimer = window.setInterval(
+                () => refreshWeather(activePoints),
+                REFRESH_INTERVAL
+            )
         }
-    }, [])
+    }
+
+    initializeMonitoring()
+
+    return () => {
+        cancelled = true
+
+        if (refreshTimer) {
+            window.clearInterval(refreshTimer)
+        }
+    }
+}, [])
+
 
 
     // Keep the existing scroll-based gradient behavior.
@@ -2389,6 +2443,7 @@ function handleCancelCrop() {
 
                             <MapView
                                 onSelect={setSelected}
+                                onRouteChange={setActiveRoute}
                                 reports={reports}
                                 loading={weatherLoading}
                                 boundaryPolygons={boundaryPolygons}
@@ -2737,8 +2792,9 @@ function handleCancelCrop() {
                                     <div>
                                         <strong>Delete Account</strong>
                                         <p>
-                                            Permanently deactivate your RainMap account.
+                                            Permanently delete your RainMap account and its associated data.
                                             You will be signed out from all devices.
+                                            This action cannot be undone.
                                         </p>
                                     </div>
 
@@ -2746,7 +2802,6 @@ function handleCancelCrop() {
                                         type="button"
                                         className="delete-account-button"
                                         onClick={() => {
-                                            setDeletePassword('')
                                             setDeleteError('')
                                             setDeleteDialogOpen(true)
                                         }}
@@ -2995,7 +3050,6 @@ function handleCancelCrop() {
                             className="delete-modal-close"
                             onClick={() => {
                                 setDeleteDialogOpen(false)
-                                setDeletePassword('')
                                 setDeleteError('')
                             }}
                             aria-label="Close dialog"
@@ -3009,38 +3063,17 @@ function handleCancelCrop() {
 
                         <h2>Delete your account?</h2>
 
-                        <p>
-                            This will deactivate your RainMap account and sign you
-                            out from all devices. This action cannot be undone
-                            through the application.
-                        </p>
-
-                        <label htmlFor="delete-account-password">
-                            Confirm your current password
-                        </label>
-
-                        <input
-                            id="delete-account-password"
-                            type="password"
-                            value={deletePassword}
-                            onChange={e => setDeletePassword(e.target.value)}
-                            placeholder="Enter your password"
-                            autoComplete="current-password"
-                            disabled={deletingAccount}
-                        />
 
                         {deleteError && (
                             <div className="delete-modal-error" role="alert">
                                 {deleteError}
                             </div>
                         )}
-
                         <div className="delete-modal-actions">
                             <button
                                 type="button"
                                 onClick={() => {
                                     setDeleteDialogOpen(false)
-                                    setDeletePassword('')
                                     setDeleteError('')
                                 }}
                                 disabled={deletingAccount}
@@ -3050,93 +3083,93 @@ function handleCancelCrop() {
 
                             <button
                                 type="button"
-                                className="confirm-delete-button"
                                 onClick={handleDeleteAccount}
-                                disabled={!deletePassword || deletingAccount}
+                                disabled={deletingAccount}
                             >
-                                {deletingAccount ? 'Deleting...' : 'Confirm Delete'}
+                                {deletingAccount ? 'Deleting...' : 'Delete Account'}
                             </button>
                         </div>
+
                     </div>
                 </div>
             )}
 
-{cropDialogOpen && cropImage && (
-    <div className="profile-crop-overlay">
-        <div className="profile-crop-modal">
+            {cropDialogOpen && cropImage && (
+                <div className="profile-crop-overlay">
+                    <div className="profile-crop-modal">
 
-            <div className="profile-crop-header">
-                <div>
-                    <h2>Adjust Profile Picture</h2>
-                    <p>Move and zoom your photo to fit perfectly.</p>
+                        <div className="profile-crop-header">
+                            <div>
+                                <h2>Adjust Profile Picture</h2>
+                                <p>Move and zoom your photo to fit perfectly.</p>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={handleCancelCrop}
+                                aria-label="Close crop editor"
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+
+                        <div className="profile-cropper-container">
+                            <Cropper
+                                image={cropImage}
+                                crop={cropPosition}
+                                zoom={cropZoom}
+                                aspect={1}
+                                onCropChange={setCropPosition}
+                                onZoomChange={setCropZoom}
+                                onCropComplete={handleCropComplete}
+                            />
+                        </div>
+
+                        <div className="profile-crop-zoom">
+                            <label htmlFor="profile-crop-zoom">
+                                Zoom
+                            </label>
+
+                            <input
+                                id="profile-crop-zoom"
+                                type="range"
+                                min={1}
+                                max={3}
+                                step={0.1}
+                                value={cropZoom}
+                                onChange={(e) => setCropZoom(Number(e.target.value))}
+                            />
+
+                            <span>{cropZoom.toFixed(1)}x</span>
+                        </div>
+
+                        <div className="profile-crop-actions">
+                            <button
+                                type="button"
+                                onClick={handleCancelCrop}
+                                className="crop-cancel-button"
+                            >
+                                Cancel
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleSaveCroppedImage}
+                                disabled={!croppedAreaPixels}
+                                className="crop-save-button"
+                            >
+                                Save Picture
+                            </button>
+                        </div>
+
+                    </div>
                 </div>
-
-                <button
-                    type="button"
-                    onClick={handleCancelCrop}
-                    aria-label="Close crop editor"
-                >
-                    <X size={20} />
-                </button>
-            </div>
-
-            <div className="profile-cropper-container">
-                <Cropper
-                    image={cropImage}
-                    crop={cropPosition}
-                    zoom={cropZoom}
-                    aspect={1}
-                    onCropChange={setCropPosition}
-                    onZoomChange={setCropZoom}
-                    onCropComplete={handleCropComplete}
-                />
-            </div>
-
-            <div className="profile-crop-zoom">
-                <label htmlFor="profile-crop-zoom">
-                    Zoom
-                </label>
-
-                <input
-                    id="profile-crop-zoom"
-                    type="range"
-                    min={1}
-                    max={3}
-                    step={0.1}
-                    value={cropZoom}
-                    onChange={(e) => setCropZoom(Number(e.target.value))}
-                />
-
-                <span>{cropZoom.toFixed(1)}x</span>
-            </div>
-
-            <div className="profile-crop-actions">
-                <button
-                    type="button"
-                    onClick={handleCancelCrop}
-                    className="crop-cancel-button"
-                >
-                    Cancel
-                </button>
-
-                <button
-                    type="button"
-                    onClick={handleSaveCroppedImage}
-                    disabled={!croppedAreaPixels}
-                    className="crop-save-button"
-                >
-                    Save Picture
-                </button>
-            </div>
-
-        </div>
-    </div>
-)}
+            )}
 
         </div >
     )
-}
 
+}
 const themeOptions = {
     purple: {
         name: 'RainMap Purple',
@@ -3215,7 +3248,6 @@ export default function App() {
         }
     }, [])
 
-    // Handle logout.
     async function handleLogout() {
         try {
             await logoutUser()
@@ -3223,6 +3255,14 @@ export default function App() {
         } catch (error) {
             console.error('Logout failed:', error)
         }
+    }
+
+    // Handle successful account deletion.
+    function handleAccountDeleted() {
+        localStorage.removeItem('rainmap-profile-image')
+        localStorage.removeItem('rainmap-theme')
+
+        setUser(null)
     }
 
     // Display a loading screen while checking the session.
@@ -3248,12 +3288,12 @@ export default function App() {
         return <AuthPage onAuthenticated={setUser} />
     }
 
-    // Authenticated users can access the existing dashboard.
+    // Authenticated users can access the dashboard.
     return (
         <RainMapDashboard
             user={user}
             onLogout={handleLogout}
-            onAccountDeleted={() => setUser(null)}
+            onAccountDeleted={handleAccountDeleted}
         />
     )
 }

@@ -24,3 +24,14 @@ dist-ssr
 *.sw?
 
 .vercel
+
+# Environment files - never upload secrets
+.env
+.env.*
+!.env.example
+src/.env
+src/.env.*
+!src/.env.example
+server/.env
+server/.env.*
+!server/.env.example

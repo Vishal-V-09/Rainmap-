@@ -25,10 +25,12 @@ const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID
 
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID)
 
+const isProduction = process.env.NODE_ENV === 'production'
+
 const cookieOptions = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
     path: '/'
 }
 
@@ -187,7 +189,21 @@ router.post('/register', authLimiter, otpLimiter, async (req, res) => {
                 message: 'Password must be at least 8 characters.'
             })
         }
+        // Prevent registration with a permanently deleted email.
+        const [deletedAccounts] = await db.execute(
+            `SELECT id
+     FROM deleted_accounts
+     WHERE email = ?
+     LIMIT 1`,
+            [cleanEmail]
+        )
 
+        if (deletedAccounts.length > 0) {
+            return res.status(403).json({
+                success: false,
+                message: 'This email belongs to a permanently deleted RainMap account and cannot be registered again.'
+            })
+        }
         // Check whether email or phone is already registered.
         const [existingUsers] = await db.execute(
             `SELECT id FROM users
@@ -315,6 +331,31 @@ router.post('/verify-otp', otpLimiter, async (req, res) => {
         connection = await db.getConnection()
         await connection.beginTransaction()
 
+        // Prevent permanently deleted accounts from completing registration.
+const [deletedAccounts] = await connection.execute(
+    `SELECT id
+     FROM deleted_accounts
+     WHERE email = ?
+     LIMIT 1`,
+    [email]
+)
+
+if (deletedAccounts.length > 0) {
+    await connection.execute(
+        `DELETE FROM pending_email_verifications
+         WHERE email = ?`,
+        [email]
+    )
+
+    await connection.commit()
+
+    return res.status(403).json({
+        success: false,
+        message: 'This email belongs to a permanently deleted RainMap account and cannot be registered again.'
+    })
+}
+
+        // Fetch and lock the pending OTP record.
         const [pendingRows] = await connection.execute(
             `SELECT *
              FROM pending_email_verifications
@@ -327,27 +368,28 @@ router.post('/verify-otp', otpLimiter, async (req, res) => {
         if (pendingRows.length === 0) {
             await connection.rollback()
 
-            return res.status(400).json({
+            return res.status(404).json({
                 success: false,
-                message: 'No pending verification found. Please register again.'
+                message: 'Verification session not found. Please register again.'
             })
         }
 
         const pending = pendingRows[0]
+        // Reject expired OTPs.
+if (new Date(pending.expires_at).getTime() <= Date.now()) {
+    await connection.execute(
+        `DELETE FROM pending_email_verifications
+         WHERE email = ?`,
+        [email]
+    )
 
-        if (new Date(pending.expires_at).getTime() <= Date.now()) {
-            await connection.execute(
-                `DELETE FROM pending_email_verifications WHERE email = ?`,
-                [email]
-            )
+    await connection.commit()
 
-            await connection.commit()
-
-            return res.status(400).json({
-                success: false,
-                message: 'OTP expired. Please register again.'
-            })
-        }
+    return res.status(410).json({
+        success: false,
+        message: 'Your verification code has expired. Please register again.'
+    })
+}
 
         if (pending.attempts >= OTP_MAX_ATTEMPTS) {
             await connection.execute(
@@ -528,16 +570,7 @@ router.post('/resend-otp', otpLimiter, async (req, res) => {
             Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000
         )
 
-        await db.execute(
-            `UPDATE pending_email_verifications
-             SET otp_hash = ?,
-                 expires_at = ?,
-                 attempts = 0,
-                 last_sent_at = NOW()
-             WHERE email = ?`,
-            [otpHash, expiresAt, email]
-        )
-
+        // Send the new OTP once.
         try {
             await sendVerificationOtp(email, otp, pending.full_name)
         } catch (emailError) {
@@ -548,6 +581,17 @@ router.post('/resend-otp', otpLimiter, async (req, res) => {
                 message: 'Unable to send a new OTP. Please try again later.'
             })
         }
+
+        // Update the database once after successful email delivery.
+        await db.execute(
+            `UPDATE pending_email_verifications
+             SET otp_hash = ?,
+                 expires_at = ?,
+                 attempts = 0,
+                 last_sent_at = NOW()
+             WHERE email = ?`,
+            [otpHash, expiresAt, email]
+        )
 
         return res.json({
             success: true,
@@ -564,6 +608,7 @@ router.post('/resend-otp', otpLimiter, async (req, res) => {
         })
     }
 })
+
 
 // ==========================================
 // LOGIN
@@ -587,11 +632,18 @@ router.post('/login', authLimiter, async (req, res) => {
         }
 
         const [users] = await db.execute(
-            `SELECT id, full_name, email, password_hash,
-                    profile_image_url, email_verified, account_status
-             FROM users
-             WHERE email = ?
-             LIMIT 1`,
+            `SELECT
+        id,
+        full_name,
+        email,
+        phone,
+        password_hash,
+        profile_image_url,
+        email_verified,
+        account_status
+     FROM users
+     WHERE email = ?
+     LIMIT 1`,
             [email]
         )
 
@@ -703,7 +755,24 @@ router.post('/google', authLimiter, async (req, res) => {
 
         connection = await db.getConnection()
         await connection.beginTransaction()
+        // Check whether this Google identity was permanently deleted.
+const [deletedAccounts] = await connection.execute(
+    `SELECT id
+     FROM deleted_accounts
+     WHERE google_sub = ?
+        OR email = ?
+     LIMIT 1`,
+    [googleSub, email]
+)
 
+if (deletedAccounts.length > 0) {
+    await connection.rollback()
+
+    return res.status(403).json({
+        success: false,
+        message: 'This RainMap account was permanently deleted and cannot be restored.'
+    })
+}
         let [users] = await connection.execute(
             `SELECT * FROM users
              WHERE google_sub = ?
@@ -836,10 +905,12 @@ router.get('/me', async (req, res) => {
             `SELECT
                 u.id,
                 u.full_name,
-u.email,
-u.phone,
-u.profile_image_url,
+                u.email,
+                u.phone,
+                u.profile_image_url,
                 u.email_verified,
+                u.password_hash,
+                u.google_sub,
                 p.theme,
                 p.notification_enabled,
                 p.location_enabled
@@ -920,12 +991,17 @@ router.post('/logout', async (req, res) => {
     }
 })
 
+
 // ==========================================
-// DELETE ACCOUNT
+// PERMANENT ACCOUNT DELETION
 // DELETE /api/auth/delete-account
+// POST   /api/auth/delete-account/google
 // ==========================================
 
+
+// PERMANENT ACCOUNT DELETION
 router.delete('/delete-account', authLimiter, async (req, res) => {
+    console.log('UPDATED DELETE ACCOUNT ROUTE HIT')
     let connection
 
     try {
@@ -938,23 +1014,15 @@ router.delete('/delete-account', authLimiter, async (req, res) => {
             })
         }
 
-        const { password } = req.body || {}
-
-        if (typeof password !== 'string' || !password) {
-            return res.status(400).json({
-                success: false,
-                message: 'Please enter your current password.'
-            })
-        }
-
-        const sessionTokenHash = hashToken(sessionToken)
-
         connection = await db.getConnection()
         await connection.beginTransaction()
 
-        // Find the active account using its current session.
+        // Identify the currently logged-in user.
         const [users] = await connection.execute(
-            `SELECT u.id, u.password_hash
+            `SELECT
+                u.id,
+                u.email,
+                u.google_sub
              FROM user_sessions s
              JOIN users u ON u.id = s.user_id
              WHERE s.session_token_hash = ?
@@ -962,7 +1030,7 @@ router.delete('/delete-account', authLimiter, async (req, res) => {
                AND u.account_status = 'active'
              LIMIT 1
              FOR UPDATE`,
-            [sessionTokenHash]
+            [hashToken(sessionToken)]
         )
 
         if (users.length === 0) {
@@ -977,44 +1045,27 @@ router.delete('/delete-account', authLimiter, async (req, res) => {
 
         const user = users[0]
 
-        // Google-only accounts do not have a password.
-        if (!user.password_hash) {
-            await connection.rollback()
-
-            return res.status(400).json({
-                success: false,
-                message: 'This account does not have a password. Google account confirmation is required.'
-            })
-        }
-
-        const passwordMatches = await bcrypt.compare(
-            password,
-            user.password_hash
+        // Preserve the permanent deletion restriction.
+        await connection.execute(
+            `INSERT INTO deleted_accounts (email, google_sub)
+             VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE
+                google_sub = COALESCE(google_sub, VALUES(google_sub)),
+                deleted_at = CURRENT_TIMESTAMP`,
+            [user.email, user.google_sub]
         )
 
-        if (!passwordMatches) {
-            await connection.rollback()
-
-            return res.status(401).json({
-                success: false,
-                message: 'Incorrect password. Account deletion cancelled.'
-            })
-        }
-
-        // Soft-delete the account.
-        await connection.execute(
-            `UPDATE users
-             SET account_status = 'deleted'
-             WHERE id = ?`,
+        // Permanently delete the account.
+        const [deleteResult] = await connection.execute(
+            `DELETE FROM users
+             WHERE id = ?
+               AND account_status = 'active'`,
             [user.id]
         )
 
-        // Invalidate every session belonging to this account.
-        await connection.execute(
-            `DELETE FROM user_sessions
-             WHERE user_id = ?`,
-            [user.id]
-        )
+        if (deleteResult.affectedRows !== 1) {
+            throw new Error('Account deletion failed.')
+        }
 
         await connection.commit()
 
@@ -1022,7 +1073,7 @@ router.delete('/delete-account', authLimiter, async (req, res) => {
 
         return res.json({
             success: true,
-            message: 'Your RainMap account has been deleted successfully.'
+            message: 'Your RainMap account has been permanently deleted.'
         })
 
     } catch (error) {
@@ -1044,5 +1095,140 @@ router.delete('/delete-account', authLimiter, async (req, res) => {
     }
 })
 
+// GOOGLE-BASED PERMANENT DELETION
+router.post('/delete-account/google', authLimiter, async (req, res) => {
+    let connection
 
+    try {
+        const sessionToken = req.cookies?.[COOKIE_NAME]
+        const { credential } = req.body || {}
+
+        if (!sessionToken) {
+            return res.status(401).json({
+                success: false,
+                message: 'Please log in before deleting your account.'
+            })
+        }
+
+        if (!GOOGLE_CLIENT_ID) {
+            return res.status(500).json({
+                success: false,
+                message: 'Google sign-in is not configured on the server.'
+            })
+        }
+
+        if (typeof credential !== 'string' || !credential) {
+            return res.status(400).json({
+                success: false,
+                message: 'Google confirmation is required.'
+            })
+        }
+
+        // Verify the Google identity token.
+        const ticket = await googleClient.verifyIdToken({
+            idToken: credential,
+            audience: GOOGLE_CLIENT_ID
+        })
+
+        const payload = ticket.getPayload()
+
+        if (
+            !payload ||
+            !payload.sub ||
+            !payload.email ||
+            !payload.email_verified
+        ) {
+            return res.status(401).json({
+                success: false,
+                message: 'Google account verification failed.'
+            })
+        }
+
+        connection = await db.getConnection()
+        await connection.beginTransaction()
+
+        const [users] = await connection.execute(
+            `SELECT
+    u.id,
+    u.email,
+    u.google_sub
+ FROM user_sessions s
+             JOIN users u ON u.id = s.user_id
+             WHERE s.session_token_hash = ?
+               AND s.expires_at > NOW()
+               AND u.account_status = 'active'
+             LIMIT 1
+             FOR UPDATE`,
+            [hashToken(sessionToken)]
+        )
+
+        if (users.length === 0) {
+            await connection.rollback()
+            clearSessionCookie(res)
+
+            return res.status(401).json({
+                success: false,
+                message: 'Your session has expired. Please log in again.'
+            })
+        }
+
+        const user = users[0]
+
+        // Never link an unconnected Google account during deletion.
+        if (!user.google_sub || user.google_sub !== payload.sub) {
+            await connection.rollback()
+
+            return res.status(403).json({
+                success: false,
+                message: 'This Google account is not linked to your RainMap account.'
+            })
+        }
+        // Preserve the identity to prevent future account recreation.
+        await connection.execute(
+            `INSERT INTO deleted_accounts (email, google_sub)
+     VALUES (?, ?)
+     ON DUPLICATE KEY UPDATE
+        google_sub = COALESCE(google_sub, VALUES(google_sub)),
+        deleted_at = CURRENT_TIMESTAMP`,
+            [user.email, user.google_sub]
+        )
+        // Permanently delete the user and all CASCADE records.
+        const [deleteResult] = await connection.execute(
+            `DELETE FROM users
+             WHERE id = ?
+               AND account_status = 'active'`,
+            [user.id]
+        )
+
+        if (deleteResult.affectedRows !== 1) {
+            throw new Error('User account could not be permanently deleted.')
+        }
+
+        await connection.commit()
+
+        clearSessionCookie(res)
+
+        return res.json({
+            success: true,
+            message: 'Your RainMap account has been permanently deleted.'
+        })
+
+    } catch (error) {
+        if (connection) {
+            await connection.rollback()
+        }
+
+        console.error('Google account deletion error:', error.message)
+
+        return res.status(401).json({
+            success: false,
+            message: 'Google confirmation failed or account deletion could not be completed.'
+        })
+
+    } finally {
+        if (connection) {
+            connection.release()
+        }
+    }
+})
 module.exports = router

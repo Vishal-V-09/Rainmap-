@@ -27,7 +27,8 @@ async function authRequest(endpoint, options = {}) {
 
     } catch (error) {
         throw new Error(
-            error.message || 'Unable to connect to RainMap server.'
+            error.message || 'Unable to connect to RainMap server.',
+            { cause: error }
         )
     }
 }
@@ -92,10 +93,9 @@ export function logoutUser() {
     })
 }
 
-// DELETE ACCOUNT
-export function deleteAccount(password) {
+// DELETE ACCOUNT — NO PASSWORD REQUIRED
+export function deleteAccount() {
     return authRequest('/delete-account', {
-        method: 'DELETE',
-        body: JSON.stringify({ password })
+        method: 'DELETE'
     })
 }
