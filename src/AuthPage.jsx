@@ -173,82 +173,95 @@ export default function AuthPage({ onAuthenticated }) {
         }
     }
 
-    useEffect(() => {
-        const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
-        console.log('Google Client ID loaded:', Boolean(clientId))
-        console.log('Google Client ID:', clientId)
+  
+useEffect(() => {
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
-        if (!clientId || !googleButtonRef.current) {
-            console.error('Google Client ID is missing.')
+    console.log('Google Client ID loaded:', Boolean(clientId))
+
+    if (!clientId) {
+        console.error('Google Client ID is missing.')
+        return
+    }
+
+    let cancelled = false
+
+    const initializeGoogle = () => {
+        if (
+            cancelled ||
+            !window.google?.accounts?.id ||
+            !googleButtonRef.current
+        ) {
             return
         }
 
-        const initializeGoogle = () => {
-            if (!window.google?.accounts?.id || !googleButtonRef.current) {
-                return
+        window.google.accounts.id.initialize({
+            client_id: clientId,
+
+            callback: async (googleResponse) => {
+                if (!googleResponse.credential) {
+                    setNotice('Unable to receive Google credentials.')
+                    return
+                }
+
+                try {
+                    setIsSubmitting(true)
+                    setNotice('')
+
+                    const response = await googleLogin(
+                        googleResponse.credential
+                    )
+
+                    if (response.success && response.user) {
+                        onAuthenticated?.(response.user)
+                    } else {
+                        setNotice(response.message || 'Google sign-in failed.')
+                    }
+                } catch (error) {
+                    setNotice(error.message || 'Google sign-in failed.')
+                } finally {
+                    setIsSubmitting(false)
+                }
             }
+        })
 
-            window.google.accounts.id.initialize({
-                client_id: clientId,
+        googleButtonRef.current.innerHTML = ''
 
-                callback: async (googleResponse) => {
-                    if (!googleResponse.credential) {
-                        setNotice('Unable to receive Google credentials.')
-                        return
-                    }
+        window.google.accounts.id.renderButton(
+            googleButtonRef.current,
+            {
+                theme: 'outline',
+                size: 'large',
+                shape: 'rectangular',
+                text: 'continue_with',
+                width: 320
+            }
+        )
+    }
 
-                    try {
-                        setIsSubmitting(true)
-                        setNotice('')
+    const existingScript = document.getElementById('google-identity-script')
 
-                        const response = await googleLogin(
-                            googleResponse.credential
-                        )
+    if (window.google?.accounts?.id) {
+        initializeGoogle()
+    } else if (existingScript) {
+        existingScript.addEventListener('load', initializeGoogle, { once: true })
+    } else {
+        const script = document.createElement('script')
 
-                        if (response.success && response.user) {
-                            onAuthenticated?.(response.user)
-                        } else {
-                            setNotice(response.message || 'Google sign-in failed.')
-                        }
+        script.id = 'google-identity-script'
+        script.src = 'https://accounts.google.com/gsi/client'
+        script.async = true
+        script.defer = true
+        script.onload = initializeGoogle
 
-                    } catch (error) {
-                        setNotice(error.message || 'Google sign-in failed.')
-                    } finally {
-                        setIsSubmitting(false)
-                    }
-                }
-            })
+        document.head.appendChild(script)
+    }
 
-            window.google.accounts.id.renderButton(
-                googleButtonRef.current,
-                {
-                    theme: 'outline',
-                    size: 'large',
-                    shape: 'rectangular',
-                    text: 'continue_with',
-                    width: 320
-                }
-            )
-        }
+    return () => {
+        cancelled = true
+    }
+}, [onAuthenticated])
 
-        const existingScript = document.getElementById('google-identity-script')
-
-        if (window.google?.accounts?.id) {
-            initializeGoogle()
-        } else if (existingScript) {
-            existingScript.addEventListener('load', initializeGoogle, { once: true })
-        } else {
-            const script = document.createElement('script')
-
-            script.id = 'google-identity-script'
-            script.src = 'https://accounts.google.com/gsi/client'
-            script.async = true
-            script.defer = true
-            script.onload = initializeGoogle
-
-            document.head.appendChild(script)
-        }
-    }, [onAuthenticated, showOtp])
 
     const switchMode = (nextMode) => {
         setMode(nextMode)
