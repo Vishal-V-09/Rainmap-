@@ -10,10 +10,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
 
-      includeAssets: [
-        'favicon.svg',
-        'apple-touch-icon.png'
-      ],
+includeAssets: [
+  'apple-touch-icon.png'
+],
 
       manifest: {
         name: 'RainMap Chennai',
